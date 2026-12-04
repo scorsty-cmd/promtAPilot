@@ -1,0 +1,308 @@
+// Whiteboard engine v5 — every frame is a pure function of t.
+export const W = 1920, H = 1080;
+export const INK = '#1D2129', RED = '#D8392C', GRN = '#1E9650', BLU = '#2B67B0', GLD = '#E09A12', GRY = '#8A9099';
+export const LRED = '#F8CEC8', LGRN = '#C9EDD3', LBLU = '#D1E3F6', LGLD = '#FBE5AC', LGRY = '#E6E8EC';
+export const FONT = '"Shantell Sans"';
+export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+export const lerp = (a, b, p) => a + (b - a) * p;
+export const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+export const smooth = p => p * p * (3 - 2 * p);
+const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+let SEED = 7;
+const rnd = mulberry32(1234);
+
+function resample(pts, step = 6) {
+  if (pts.length < 2) return pts.slice();
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = dist(a, b), n = Math.max(1, Math.ceil(L / step));
+    for (let k = 1; k <= n; k++) out.push([lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n)]);
+  }
+  return out;
+}
+function wobble(pts, amp) {
+  const ph = [rnd(), rnd(), rnd(), rnd()].map(v => v * 6.283); let s = 0;
+  return pts.map((p, i) => {
+    if (i) s += dist(pts[i - 1], p);
+    const n = Math.sin(s * .011 + ph[0]) * .6 + Math.sin(s * .029 + ph[1]) * .4;
+    const m = Math.sin(s * .015 + ph[2]) * .6 + Math.sin(s * .041 + ph[3]) * .4;
+    return [p[0] + n * amp, p[1] + m * amp];
+  });
+}
+function prepPath(raw, amp) {
+  const pts = amp ? wobble(resample(raw), amp) : resample(raw);
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+  const p2 = new Path2D(); p2.moveTo(...pts[0]); for (const q of pts) p2.lineTo(...q);
+  return { pts, cum, len: cum[cum.length - 1], p2 };
+}
+function pointAt(P, d) { // point at distance d along prepared path
+  const c = P.cum; if (d <= 0) return P.pts[0]; if (d >= P.len) return P.pts[P.pts.length - 1];
+  let lo = 0, hi = c.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c[m] < d) lo = m; else hi = m; }
+  const f = (d - c[lo]) / (c[hi] - c[lo] || 1); return [lerp(P.pts[lo][0], P.pts[hi][0], f), lerp(P.pts[lo][1], P.pts[hi][1], f)];
+}
+function idxAt(P, d) { let lo = 0, hi = P.cum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P.cum[m] < d) lo = m; else hi = m; } return lo; }
+
+// ---------------- scene model ----------------
+export const boards = [], items = [], moves = [], sfx = [];
+let cur = null, lastEnd = 0;
+export function board(pos, trans, t, opt = {}) {
+  const b = { id: boards.length, pos, trans, t, items: [], hideAt: Infinity, ...opt };
+  if (cur) {
+    if (trans === 'erase') { cur.eraseAt = t; cur.eraseDur = opt.eraseDur || 1.0; cur.hideAt = t + cur.eraseDur; b.start = t + cur.eraseDur; sfx.push({ k: 'erase', t, d: cur.eraseDur }); }
+    else { moves.push({ t0: t, t1: t + (opt.panDur || .95), from: cur.pos, to: pos }); b.start = t + .55; sfx.push({ k: 'whoosh', t }); for (const ob of boards) if (ob.hideAt === Infinity && ob !== cur) ob.hideAt = t + 1; }
+  } else b.start = t;
+  boards.push(b); cur = b; lastEnd = Math.max(lastEnd, b.start); return b;
+}
+function place(it, at) {
+  it.board = cur; it.at = at;
+  it.minT = cur.start; it.at0 = at; it.g = it.gap ?? .03; it.dur0 = it.dur;
+  items.push(it); cur.items.push(it); return it;
+}
+// strokes: paths = array of point arrays (board-local)
+export function S(at, paths, o = {}) {
+  const amp = o.amp ?? 1.6;
+  const P = (o.frames ? o.frames[0] : paths).map(r => prepPath(r, amp));
+  const frames = o.frames ? o.frames.map(f => f.map(r => prepPath(r, amp))) : null;
+  const segs = []; let a = 0;
+  P.forEach((pp, k) => {
+    if (k) { const air = dist(P[k - 1].pts[P[k - 1].pts.length - 1], pp.pts[0]) * .3; segs.push({ air: true, k, a0: a, a1: a + air }); a += air; }
+    segs.push({ air: false, k, a0: a, a1: a + pp.len }); a += pp.len;
+  });
+  const speed = (o.speed || 1500) * 1.7;
+  const dur = o.dur ?? clamp(a / speed, .25, 3.2);
+  return place({ kind: 's', P, frames, segs, total: a, dur, col: o.col || INK, w: o.w || 6, layer: o.layer ?? 1, anim: o.anim, name: o.name, gap: o.gap, dash: o.dash, alpha: o.alpha }, at);
+}
+// marker colouring of a closed shape
+export function F(at, shape, col, o = {}) {
+  const xs = shape.map(p => p[0]), ys = shape.map(p => p[1]);
+  const x0 = Math.min(...xs) - 10, x1 = Math.max(...xs) + 10, y0 = Math.min(...ys) - 10, y1 = Math.max(...ys) + 10;
+  const g = o.g || 30, zig = []; let dir = 1;
+  for (let y = y0 + g / 2; y < y1 + g / 2; y += g * .8) { const sl = g * .7; zig.push(dir > 0 ? [x0, y + sl] : [x1, y + sl]); zig.push(dir > 0 ? [x1, y - sl] : [x0, y - sl]); dir = -dir; }
+  const clip = new Path2D(); clip.moveTo(...shape[0]); for (const p of shape) clip.lineTo(...p); clip.closePath();
+  const P = [prepPath(zig, 0)]; const total = P[0].len;
+  const dur = o.dur ?? clamp(total / 7000, .2, .9);
+  return place({ kind: 'f', P, segs: [{ air: false, k: 0, a0: 0, a1: total }], total, dur, col, w: g * 1.35, clip, layer: 0, anim: o.anim, gap: o.gap ?? .02 }, at);
+}
+let mctx = null;
+export function setMeasure(c) { mctx = c; }
+// handwritten text
+export function T(at, str, x, y, size, o = {}) {
+  const wt = o.wt || 600; const font = `${wt} ${size}px ${FONT}`;
+  mctx.font = font; const w = mctx.measureText(str).width;
+  const al = o.al || 'c'; const x0 = al === 'c' ? x - w / 2 : al === 'r' ? x - w : x;
+  const dur = o.dur ?? clamp(str.length * .038 * Math.sqrt(size / 60), .22, 1.6);
+  return place({ kind: 't', str, x0, y, size, w, font, dur, col: o.col || INK, layer: 2, anim: o.anim, name: str, gap: o.gap, rot: o.rot || 0 }, at);
+}
+function schedule(from) {
+  for (let i = from; i < items.length; i++) { const it = items[i], pv = items[i - 1];
+    it.t0 = Math.max(it.at, it.minT, pv ? pv.t1 + it.g : 0); it.t1 = it.t0 + it.dur; }
+}
+export function solve() {
+  const floor = it => it.kind === 'f' ? .08 : .14;
+  schedule(0);
+  for (let pass = 0; pass < 400; pass++) {
+    let i = items.findIndex(it => it.t0 - it.at > .3);
+    if (i < 0) break;
+    let r = i - 1; while (r > 0 && items[r].t0 - Math.max(items[r].at, items[r].minT) > .02) r--;
+    const win = items[i].at + .3 - items[r].t0 - items.slice(r + 1, i + 1).reduce((a, it) => a + it.g, 0);
+    const run = items.slice(r, i), D = run.reduce((a, it) => a + it.dur, 0);
+    const f = clamp(win / D, .3, .97);
+    let changed = false; for (const it of run) { const nd = Math.max(floor(it), it.dur * f); if (nd < it.dur - 1e-4) { it.dur = nd; changed = true; } }
+    schedule(r);
+    if (!changed) { items[i].at = items[i].t0; }
+  }
+  for (const it of items) if (it.t0 - it.at0 > .6) console.warn(`lag ${(it.t0 - it.at0).toFixed(2)} at ${it.at0.toFixed(2)} ${it.name || it.kind}`);
+  const sq = items.filter(it => it.dur < it.dur0 * .45); console.warn('heavily squeezed: ' + sq.length + ' ' + sq.slice(0, 30).map(it => it.at.toFixed(1)).join(' '));
+}
+
+// ---------------- camera ----------------
+function camAt(t) {
+  let pos = boards[0].pos, z = 1, restStart = 0;
+  for (const m of moves) {
+    if (t < m.t0) break;
+    if (t < m.t1) { const p = ease((t - m.t0) / (m.t1 - m.t0)); const dip = 1 - .1 * Math.sin(Math.PI * p);
+      return { x: lerp(m.from[0], m.to[0], p) + 960, y: lerp(m.from[1], m.to[1], p) + 540, z: dip }; }
+    pos = m.to; restStart = m.t1;
+  }
+  const nxt = moves.find(m => m.t0 > t); const re = nxt ? nxt.t0 : restStart + 20;
+  // gentle push-in while resting, eased back during the next pan (dip starts at 1)
+  const p = smooth(clamp((t - restStart) / Math.max(1, re - restStart)));
+  z = 1 + .028 * p * (1 - smooth(clamp((t - (re - .35)) / .35)));
+  return { x: pos[0] + 960, y: pos[1] + 540, z };
+}
+function toScreen(c, wx, wy) { return [(wx - c.x) * c.z + 960, (wy - c.y) * c.z + 540]; }
+
+// ---------------- item rendering ----------------
+function itemPen(it, p) { // board-local pen point at progress p
+  if (it.kind === 't') { const x = it.x0 + it.w * p; return [x, it.y - it.size * .32 + Math.sin(p * it.w / it.size * 7) * it.size * .2]; }
+  const a = p * it.total; let s = it.segs[0];
+  for (const sg of it.segs) { if (a >= sg.a0) s = sg; }
+  if (s.air) { const A = it.P[s.k - 1], B = it.P[s.k]; const f = (a - s.a0) / (s.a1 - s.a0 || 1); const e = A.pts[A.pts.length - 1]; return [lerp(e[0], B.pts[0][0], f), lerp(e[1], B.pts[0][1], f)]; }
+  return pointAt(it.P[s.k], a - s.a0);
+}
+function animOf(it, t) { return it.anim ? it.anim(t - it.t1, t) : null; }
+function drawItem(g, it, t) {
+  if (t < it.t0) return;
+  const p = clamp((t - it.t0) / it.dur);
+  const an = animOf(it, t);
+  g.save();
+  if (an) { const ox = an.ox ?? 0, oy = an.oy ?? 0; g.translate(ox + (an.dx || 0), oy + (an.dy || 0)); if (an.rot) g.rotate(an.rot); if (an.sc) g.scale(an.sc, an.sc); g.translate(-ox, -oy); if (an.alpha != null) g.globalAlpha = an.alpha; }
+  if (it.alpha != null) g.globalAlpha *= it.alpha;
+  if (it.kind === 't') {
+    g.font = it.font; g.fillStyle = it.col; g.textBaseline = 'alphabetic';
+    if (it.rot) { const cx = it.x0 + it.w / 2, cy = it.y - it.size * .35; g.translate(cx, cy); g.rotate(it.rot); g.translate(-cx, -cy); }
+    if (p < 1) { g.beginPath(); g.rect(it.x0 - 20, it.y - it.size * 1.4, it.w * p + 20 + it.size * .1, it.size * 2); g.clip(); }
+    g.fillText(it.str, it.x0, it.y);
+  } else {
+    g.strokeStyle = it.col; g.lineWidth = it.w; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (it.dash) g.setLineDash(it.dash);
+    if (it.kind === 'f') g.clip(it.clip);
+    const P = (p >= 1 && it.frames && an && an.frame != null) ? it.frames[an.frame % it.frames.length] : it.P;
+    const a = p * it.total;
+    for (const s of it.segs) {
+      if (s.air) continue;
+      const pp = P[s.k];
+      if (a >= s.a1 || p >= 1) { g.stroke(pp.p2); continue; }
+      if (a <= s.a0) break;
+      const d = a - s.a0, i = idxAt(pp, d), q = pointAt(pp, d);
+      g.beginPath(); g.moveTo(...pp.pts[0]); for (let j = 1; j <= i; j++) g.lineTo(...pp.pts[j]); g.lineTo(...q); g.stroke();
+    }
+  }
+  g.restore();
+}
+
+// ---------------- hand + eraser ----------------
+function skinGrad(g, x0, y0, x1, y1) { const s = g.createLinearGradient(x0, y0, x1, y1); s.addColorStop(0, '#F6D7BD'); s.addColorStop(.6, '#E9B994'); s.addColorStop(1, '#CF946E'); return s; }
+function blob(g, pts) { g.beginPath(); const n = pts.length; g.moveTo((pts[0][0] + pts[n - 1][0]) / 2, (pts[0][1] + pts[n - 1][1]) / 2); for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; g.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); } g.closePath(); }
+function capsule(g, a, b, r) { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); g.beginPath(); g.arc(a[0], a[1], r, ang + Math.PI / 2, ang - Math.PI / 2); g.arc(b[0], b[1], r, ang - Math.PI / 2, ang + Math.PI / 2); g.closePath(); }
+function drawHand(g, x, y, lift, col, wig) {
+  g.save(); g.translate(x, y); g.scale(.78, .78); g.rotate(-.88 + wig);
+  const L = 1 + lift; // rotated frame: marker along +x, palm on +y side (screen down-right)
+  g.shadowColor = 'rgba(25,28,35,.20)'; g.shadowBlur = 34; g.shadowOffsetX = 16 + lift * 40; g.shadowOffsetY = 26 + lift * 50;
+  // sleeve
+  g.fillStyle = '#2E3A4F'; g.beginPath(); g.moveTo(200, 250); g.lineTo(480, 215); g.lineTo(700, 1700); g.lineTo(140, 1700); g.closePath(); g.fill();
+  g.fillStyle = '#3A4963'; g.beginPath(); g.moveTo(196, 236); g.quadraticCurveTo(340, 196, 486, 200); g.lineTo(498, 270); g.quadraticCurveTo(350, 262, 206, 300); g.closePath(); g.fill();
+  // back of hand / palm
+  g.fillStyle = skinGrad(g, 150, -60, 440, 260); blob(g, [[150, -36], [300, -64], [430, -40], [470, 120], [420, 270], [260, 240], [168, 130], [150, 40]]); g.fill();
+  // curled ring + middle fingers below the marker
+  g.fillStyle = skinGrad(g, 100, 20, 300, 200);
+  capsule(g, [118, 40], [250, 118], 27); g.fill();
+  capsule(g, [150, 70], [280, 160], 25); g.fill();
+  g.shadowColor = 'transparent';
+  // marker
+  g.fillStyle = '#2A2D33'; g.beginPath(); g.moveTo(0, 0); g.lineTo(34, -15); g.lineTo(34, 15); g.closePath(); g.fill();
+  const mg = g.createLinearGradient(0, -22, 0, 22); mg.addColorStop(0, '#FFFFFF'); mg.addColorStop(.5, '#E8EAEE'); mg.addColorStop(1, '#A9B0BA');
+  g.fillStyle = mg; g.beginPath(); g.roundRect(30, -21, 330, 42, 12); g.fill();
+  g.fillStyle = col; g.beginPath(); g.roundRect(290, -24, 92, 48, 13); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(298, -18, 74, 6);
+  g.fillStyle = col; g.fillRect(52, -21, 26, 42); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(52, -18, 26, 5);
+  // thumb (over the marker, near side)
+  g.shadowColor = 'rgba(25,28,35,.18)'; g.shadowBlur = 10; g.shadowOffsetX = 4; g.shadowOffsetY = 6;
+  g.fillStyle = skinGrad(g, 90, 0, 260, 120); capsule(g, [96, 14], [232, 72], 28); g.fill();
+  // index finger on top of the marker
+  g.fillStyle = skinGrad(g, 70, -60, 300, 10); capsule(g, [78, -20], [262, -46], 25); g.fill();
+  g.shadowColor = 'transparent';
+  // nails + knuckle creases
+  g.fillStyle = 'rgba(255,236,225,.75)'; g.beginPath(); g.ellipse(86, -26, 15, 10, -.15, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(103, 6, 15, 11, .4, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(160,96,66,.55)'; g.lineWidth = 3; g.lineCap = 'round';
+  for (const [a, b] of [[[168, -34], [172, -52]], [[214, -42], [218, -60]], [[168, 32], [158, 50]], [[300, 50], [330, 70]]]) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+  g.restore();
+}
+function drawEraser(g, x, y, lift) {
+  g.save(); g.translate(x, y); g.scale(.85, .85); g.rotate(-.1);
+  g.shadowColor = 'rgba(25,28,35,.22)'; g.shadowBlur = 30; g.shadowOffsetX = 18 + lift * 30; g.shadowOffsetY = 26 + lift * 40;
+  g.fillStyle = '#2E3A4F'; g.beginPath(); g.moveTo(30, 10); g.lineTo(190, -40); g.lineTo(1100, 800); g.lineTo(820, 1040); g.closePath(); g.fill();
+  g.fillStyle = '#5A5F68'; g.beginPath(); g.roundRect(-150, -62, 300, 124, 18); g.fill();
+  g.shadowColor = 'transparent';
+  g.fillStyle = '#D8392C'; g.beginPath(); g.roundRect(-150, -62, 300, 80, 18); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(-128, -52, 256, 8);
+  g.fillStyle = '#3A4963'; g.beginPath(); g.moveTo(40, 30); g.lineTo(200, -26); g.lineTo(236, 12); g.lineTo(70, 76); g.closePath(); g.fill();
+  g.shadowColor = 'rgba(25,28,35,.2)'; g.shadowBlur = 12; g.shadowOffsetX = 5; g.shadowOffsetY = 8;
+  g.fillStyle = skinGrad(g, -60, -110, 180, 60); blob(g, [[-70, -66], [40, -96], [160, -60], [196, 10], [120, 60], [10, 30], [-84, -10]]); g.fill();
+  g.shadowColor = 'transparent';
+  g.strokeStyle = 'rgba(160,96,66,.5)'; g.lineWidth = 3; g.lineCap = 'round';
+  for (const [p, q] of [[[-30, -70], [-24, -40]], [[10, -82], [16, -50]], [[50, -86], [56, -54]]]) { g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); }
+  g.restore();
+}
+
+// hand timeline: list of {t0,t1,type,pen(t)->world pt}
+let HEV = [];
+function buildHand() {
+  HEV = [];
+  for (const it of items) {
+    const b = it.board.pos;
+    HEV.push({ t0: it.t0, t1: it.t1, type: 'pen', col: it.kind === 'f' ? it.col : it.col, pen: t => { const q = itemPen(it, clamp((t - it.t0) / it.dur)); const an = animOf(it, t); return [q[0] + b[0], q[1] + b[1]]; } });
+  }
+  for (const bd of boards) if (bd.eraseAt != null) {
+    const b = bd.pos, rows = 4; const path = [];
+    for (let r = 0; r < rows; r++) { const y = 120 + r * (840 / (rows - 1)); path.push(r % 2 ? [1880, y] : [40, y], r % 2 ? [40, y] : [1880, y]); }
+    const P = prepPath(path, 0);
+    bd.ePath = P;
+    HEV.push({ t0: bd.eraseAt, t1: bd.eraseAt + bd.eraseDur, type: 'eraser', pen: t => { const q = pointAt(P, P.len * ease(clamp((t - bd.eraseAt) / bd.eraseDur))); return [q[0] + b[0], q[1] + b[1]]; } });
+  }
+  HEV.sort((a, b) => a.t0 - b.t0);
+}
+function handAt(t, c) {
+  let i = -1; for (let k = 0; k < HEV.length; k++) { if (HEV[k].t0 <= t) i = k; else break; }
+  const sc = q => toScreen(c, q[0], q[1]);
+  const OFF = (q) => [q[0] + 520, q[1] + 760];
+  if (i >= 0 && t <= HEV[i].t1) return { type: HEV[i].type, pt: sc(HEV[i].pen(t)), lift: 0, col: HEV[i].col };
+  const prev = i >= 0 ? HEV[i] : null, next = HEV[i + 1];
+  if (!prev && !next) return null;
+  const pe = prev ? sc(prev.pen(prev.t1)) : null, ns = next ? sc(next.pen(next.t0)) : null;
+  if (prev && next && prev.type === next.type && next.t0 - prev.t1 < 1.6) {
+    const f = ease((t - prev.t1) / (next.t0 - prev.t1)); const lift = Math.sin(Math.PI * f) * .5;
+    return { type: prev.type, pt: [lerp(pe[0], ns[0], f), lerp(pe[1], ns[1], f) - lift * 40], lift, col: next.col };
+  }
+  if (prev && t < prev.t1 + .55) { const f = ease((t - prev.t1) / .55); const o = OFF(pe); return { type: prev.type, pt: [lerp(pe[0], o[0], f), lerp(pe[1], o[1], f)], lift: f * .6, col: prev.col }; }
+  if (next && t > next.t0 - .55) { const f = ease((next.t0 - t) / .55); const o = OFF(ns); return { type: next.type, pt: [lerp(ns[0], o[0], f), lerp(ns[1], o[1], f)], lift: f * .6, col: next.col }; }
+  return null;
+}
+
+// ---------------- board paper ----------------
+let paper = null;
+function makePaper() {
+  paper = document.createElement('canvas'); paper.width = W; paper.height = H; const g = paper.getContext('2d');
+  g.fillStyle = '#FBFBF8'; g.fillRect(0, 0, W, H);
+  const r = mulberry32(99);
+  for (let i = 0; i < 26; i++) { const x = r() * W, y = r() * H, rr = 120 + r() * 380; const gr = g.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, `rgba(200,205,215,${.05 + r() * .05})`); gr.addColorStop(1, 'rgba(200,205,215,0)'); g.fillStyle = gr; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+  const id = g.getImageData(0, 0, W, H), d = id.data; for (let i = 0; i < d.length; i += 4) { const n = (r() - .5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; } g.putImageData(id, 0, 0);
+  const v = g.createRadialGradient(W / 2, H / 2, H * .45, W / 2, H / 2, H * 1.05); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(40,45,60,.13)'); g.fillStyle = v; g.fillRect(0, 0, W, H);
+}
+let off = null;
+export function init(canvas) {
+  solve(); makePaper(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
+}
+function drawBoard(g, bd, t, c) {
+  g.save(); g.translate(960, 540); g.scale(c.z, c.z); g.translate(-c.x + bd.pos[0], -c.y + bd.pos[1]);
+  for (const L of [0, 1, 2]) for (const it of bd.items) if (it.layer === L) drawItem(g, it, t);
+  g.restore();
+}
+export function render(g, t) {
+  const c = camAt(t);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(paper, 0, 0);
+  // faint board grid to sell camera motion
+  for (const bd of boards) {
+    if (t < bd.t - .1 || t >= bd.hideAt) continue;
+    const s = toScreen(c, bd.pos[0], bd.pos[1]); if (s[0] > W + 40 || s[0] + W * c.z < -40) continue;
+    if (bd.eraseAt != null && t >= bd.eraseAt) {
+      const o = off.getContext('2d'); o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, W, H); drawBoard(o, bd, t, c);
+      const P = bd.ePath, p = ease(clamp((t - bd.eraseAt) / bd.eraseDur)), d = P.len * p;
+      o.save(); o.translate(960, 540); o.scale(c.z, c.z); o.translate(-c.x + bd.pos[0], -c.y + bd.pos[1]);
+      o.globalCompositeOperation = 'destination-out'; o.lineCap = 'round'; o.lineJoin = 'round'; o.lineWidth = 300;
+      o.beginPath(); o.moveTo(...P.pts[0]); const i = idxAt(P, d); for (let j = 1; j <= i; j++) o.lineTo(...P.pts[j]); o.lineTo(...pointAt(P, d)); o.stroke();
+      o.restore(); g.drawImage(off, 0, 0);
+    } else drawBoard(g, bd, t, c);
+  }
+  const h = handAt(t, c);
+  if (h) { const wig = Math.sin(t * 2.1) * .015; if (h.type === 'eraser') drawEraser(g, h.pt[0], h.pt[1], h.lift); else drawHand(g, h.pt[0], h.pt[1], h.lift, h.col || INK, wig); }
+}
+export function handX(t) { const c = camAt(t); const h = handAt(t, c); return h && h.lift < .25 && h.pt[0] > 0 && h.pt[0] < 1920 ? h.pt[0] : null; }
+export function exportSched() {
+  return {
+    items: items.map(it => ({ k: it.kind, t0: it.t0, t1: it.t1, n: it.kind === 's' ? it.P.length : 1, len: it.total || it.w, segs: it.segs ? it.segs.filter(s => !s.air).map(s => [it.t0 + it.dur * s.a0 / it.total, it.t0 + it.dur * s.a1 / it.total]) : [[it.t0, it.t1]] })),
+    sfx, boards: boards.map(b => ({ t: b.t, trans: b.trans, chapter: !!b.chapter })),
+  };
+}

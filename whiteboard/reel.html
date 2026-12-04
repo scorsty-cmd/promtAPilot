@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:"Shantell Sans";src:url(fonts/shantell.ttf);font-weight:300 800}
+html,body{margin:0;background:#000}canvas{display:block}</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+import * as E from './engine.js';
+import { build } from './projects/financial-freedom/scenes.js';
+const c=document.getElementById('c'), g=c.getContext('2d');
+for (const w of [500,600,700,800]) await document.fonts.load(`${w} 40px "Shantell Sans"`);
+const m=document.createElement('canvas').getContext('2d'); E.setMeasure(m);
+build(); E.init();
+const caps=await (await fetch('projects/financial-freedom/caps.json')).json();
+const off=document.createElement('canvas'); off.width=1920; off.height=1080; const og=off.getContext('2d');
+const CUT=79.7, END=83.2, BY=440, BH=900;
+const F='"Shantell Sans"';
+function cropX(t){ const xs=[]; for(let k=0;k<40&&xs.length<10;k++){ const x=E.handX(t-k*.1); if(x!=null) xs.push(x); } const a=xs.length? xs.reduce((p,q)=>p+q)/xs.length : 960; return Math.min(1272,Math.max(648,a)); }
+function title(){
+  g.textAlign='center'; g.fillStyle='#8A9099'; g.font=`600 54px ${F}`; g.fillText('why most people never reach',540,250);
+  g.fillStyle='#D8392C'; g.font=`800 80px ${F}`; g.fillText('FINANCIAL FREEDOM',540,350);
+  g.strokeStyle='#D8392C'; g.lineWidth=6; g.lineCap='round'; g.beginPath(); for(let i=0;i<=30;i++){ const x=200+680*i/30, y=385+Math.sin(i*.9)*5*(i/30); i?g.lineTo(x,y):g.moveTo(x,y);} g.stroke();
+}
+function captions(t){
+  let k=-1; for(let i=0;i<caps.length;i++){ if(caps[i][0][0]<=t+.05) k=i; }
+  if(k<0) return; const ch=caps[k], nx=caps[k+1]; const endT=nx&&nx[0][0]-ch[ch.length-1][1]<1? nx[0][0] : ch[ch.length-1][1]+.45;
+  if(t>endT) return;
+  g.font=`800 76px ${F}`; g.textAlign='left';
+  const words=ch.map(w=>w[2]); const ws=words.map(w=>g.measureText(w+' ').width); const tot=ws.reduce((a,b)=>a+b)-g.measureText(' ').width;
+  let x=540-tot/2; const y=1455;
+  const pop=Math.min(1,(t-ch[0][0]+.05)/.12);
+  words.forEach((w,i)=>{ const on=t>=ch[i][0]-.03; const cur=on&&(i===words.length-1||t<ch[i+1][0]-.03);
+    g.save(); const s=cur?1.08:1; g.translate(x+ws[i]/2,y-25); g.scale(s*(.9+.1*pop),s*(.9+.1*pop)); g.translate(-(x+ws[i]/2),-(y-25));
+    g.globalAlpha=on?1:.32; g.lineWidth=14; g.lineJoin='round'; g.strokeStyle='#FBFBF8'; g.strokeText(w,x,y);
+    g.fillStyle=cur?'#D8392C':'#1D2129'; g.fillText(w,x,y); g.restore(); x+=ws[i]; });
+}
+window.seek=t=>{
+  const bt=Math.min(t,CUT-.1);
+  g.setTransform(1,0,0,1,0,0); g.fillStyle='#F7F7F3'; g.fillRect(0,0,1080,1920);
+  E.render(og,bt); const cx=cropX(bt);
+  g.drawImage(off,cx-648,0,1296,1080,0,BY,1080,BH);
+  for(const [y0,dir] of [[BY,1],[BY+BH,-1]]){ const gr=g.createLinearGradient(0,y0,0,y0+dir*70); gr.addColorStop(0,'rgba(247,247,243,1)'); gr.addColorStop(1,'rgba(247,247,243,0)'); g.fillStyle=gr; g.fillRect(0,Math.min(y0,y0+dir*70),1080,70); }
+  title();
+  if(t<CUT) captions(t);
+  else { const p=Math.min(1,(t-CUT)/.4);
+    g.fillStyle=`rgba(247,247,243,${.9*p})`; g.fillRect(0,BY,1080,BH);
+    g.globalAlpha=p; g.textAlign='center';
+    g.fillStyle='#1D2129'; g.font=`700 58px ${F}`; g.fillText('Steps 2–5 + the full plan',540,BY+300);
+    g.fillStyle='#D8392C'; g.font=`800 92px ${F}`; g.fillText('FULL VIDEO',540,BY+420);
+    g.fillStyle='#1D2129'; g.font=`800 70px ${F}`; g.fillText('on our YouTube',540,BY+510);
+    const a=Math.sin((t-CUT)*6)*10; g.strokeStyle='#1E9650'; g.lineWidth=9; g.lineCap='round';
+    g.beginPath(); g.moveTo(540,BY+570+a); g.lineTo(540,BY+680+a); g.moveTo(500,BY+640+a); g.lineTo(540,BY+680+a); g.lineTo(580,BY+640+a); g.stroke();
+    g.globalAlpha=1; }
+};
+window.END=END; window.ready=true;
+</script></body></html>
