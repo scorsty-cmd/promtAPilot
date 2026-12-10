@@ -181,8 +181,8 @@ function drawHand(g, x, y, lift, col, wig) {
   const L = 1 + lift; // rotated frame: marker along +x, palm on +y side (screen down-right)
   g.shadowColor = 'rgba(25,28,35,.20)'; g.shadowBlur = 34; g.shadowOffsetX = 16 + lift * 40; g.shadowOffsetY = 26 + lift * 50;
   // sleeve
-  g.fillStyle = '#2E3A4F'; g.beginPath(); g.moveTo(200, 250); g.lineTo(480, 215); g.lineTo(700, 1700); g.lineTo(140, 1700); g.closePath(); g.fill();
-  g.fillStyle = '#3A4963'; g.beginPath(); g.moveTo(196, 236); g.quadraticCurveTo(340, 196, 486, 200); g.lineTo(498, 270); g.quadraticCurveTo(350, 262, 206, 300); g.closePath(); g.fill();
+  g.fillStyle = '#2E3A4F'; g.beginPath(); g.moveTo(236, 250); g.lineTo(452, 222); g.lineTo(600, 1700); g.lineTo(250, 1700); g.closePath(); g.fill();
+  g.fillStyle = '#3A4963'; g.beginPath(); g.moveTo(226, 236); g.quadraticCurveTo(340, 206, 462, 206); g.lineTo(474, 272); g.quadraticCurveTo(350, 266, 238, 296); g.closePath(); g.fill();
   // back of hand / palm
   g.fillStyle = skinGrad(g, 150, -60, 440, 260); blob(g, [[150, -36], [300, -64], [430, -40], [470, 120], [420, 270], [260, 240], [168, 130], [150, 40]]); g.fill();
   // curled ring + middle fingers below the marker
