@@ -4,12 +4,13 @@ Hand-drawn whiteboard explainer engine used for the Web Sihirbazı English money
 Every frame is a pure function of `t` (Canvas2D, rendered headless with Playwright + Chrome).
 
 ## Files
-- `engine.js` – stroke/text/fill items, timing solver (anchors drawings to spoken words), camera pans, eraser wipes, drawn hand + eraser, paper texture, `exportSched()` for audio.
-- `lib.js` – doodle library: shapes, arrows, marks (sweat, !, ?, zz), the recurring character `guy()` (blue shirt, red tie) and ~50 icons.
+- `engine.js` – stroke/text/fill items, `focus()` camera push-ins, rolling number counters (`T` with `count`), `maxW` auto-fit text, timing solver (anchors drawings to spoken words), camera pans, eraser wipes, drawn hand + eraser, paper texture, `exportSched()` for audio.
+- `icons2.js`, `icons3.js` – extra doodles added per video (import icons3.js to get all of them).
+- `lib.js` – doodle library (incl. `walkFrames`/`walkAnim` walk cycle): shapes, arrows, marks (sweat, !, ?, zz), the recurring character `guy()` (blue shirt, red tie) and ~50 icons.
 - `film.html` – 1920×1080 film page. `reel.html` – 1080×1920 Reel (pen-following crop, word-by-word captions, end card).
 - `projects/<name>/scenes.js` – the storyboard of one video (word-time anchors). `audio.py` – voice + pen scribble + eraser + whoosh + chapter chime + Karplus-Strong guitar, -14 LUFS, saves stems. `caps.json` – caption chunks. `improvements.md` – what was new and what to try next (READ FIRST).
 - `tools/render.py` – `stills|sched|video <page> ...` (serve root = folder that contains `whiteboard/`). `tools/tr.py` – faster-whisper word timestamps. `tools/sheet.py` – contact sheet.
 - `fonts/shantell.ttf` – Shantell Sans (OFL).
 
 ## Workflow
-1. `python3 tools/tr.py <voice files>` → word times. 2. Copy a project folder, write `scenes.js` with anchors. 3. `render.py stills` → check sheets, fix. 4. `render.py sched` → `audio.py`. 5. Render parts in parallel, concat `-c copy`, mux audio.
+1. `python3 tools/tr.py <voice files>` → word times (or a project `prep.py` that also inserts pauses before chapters, see invest-2027). 2. Copy a project folder, write `scenes.js` with anchors. 3. `render.py stills` → check sheets, fix. 4. `render.py sched` → `audio.py`. 5. Render parts in parallel, concat `-c copy`, mux audio.

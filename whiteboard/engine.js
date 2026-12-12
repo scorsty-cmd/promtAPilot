@@ -87,13 +87,19 @@ export function F(at, shape, col, o = {}) {
 let mctx = null;
 export function setMeasure(c) { mctx = c; }
 // handwritten text
+// o.maxW: shrink the font until the text fits that width (no more labels spilling out of boxes)
+// o.count: {from, to, fmt(v)->string, d}: once written, the number rolls from `from` to `to` over d seconds
 export function T(at, str, x, y, size, o = {}) {
-  const wt = o.wt || 600; const font = `${wt} ${size}px ${FONT}`;
-  mctx.font = font; const w = mctx.measureText(str).width;
+  const wt = o.wt || 600; let font = `${wt} ${size}px ${FONT}`;
+  mctx.font = font; let w = mctx.measureText(str).width;
+  if (o.maxW && w > o.maxW) { size = Math.floor(size * o.maxW / w); font = `${wt} ${size}px ${FONT}`; mctx.font = font; w = mctx.measureText(str).width; }
   const al = o.al || 'c'; const x0 = al === 'c' ? x - w / 2 : al === 'r' ? x - w : x;
   const dur = o.dur ?? clamp(str.length * .038 * Math.sqrt(size / 60), .22, 1.6);
-  return place({ kind: 't', str, x0, y, size, w, font, dur, col: o.col || INK, layer: 2, anim: o.anim, name: str, gap: o.gap, rot: o.rot || 0 }, at);
+  return place({ kind: 't', str, x0, y, xc: x, al, size, w, font, dur, col: o.col || INK, layer: 2, anim: o.anim, name: str, gap: o.gap, rot: o.rot || 0, count: o.count }, at);
 }
+// camera push-in on a board-local point of the current board
+export const focuses = [];
+export function focus(at, x, y, z = 1.22, dur = 3) { focuses.push({ t0: at, t1: at + dur, wx: cur.pos[0] + x, wy: cur.pos[1] + y, z }); }
 function schedule(from) {
   for (let i = from; i < items.length; i++) { const it = items[i], pv = items[i - 1];
     it.t0 = Math.max(it.at, it.minT, pv ? pv.t1 + it.g : 0); it.t1 = it.t0 + it.dur; }
@@ -129,7 +135,13 @@ function camAt(t) {
   // gentle push-in while resting, eased back during the next pan (dip starts at 1)
   const p = smooth(clamp((t - restStart) / Math.max(1, re - restStart)));
   z = 1 + .028 * p * (1 - smooth(clamp((t - (re - .35)) / .35)));
-  return { x: pos[0] + 960, y: pos[1] + 540, z };
+  const c = { x: pos[0] + 960, y: pos[1] + 540, z };
+  for (const f of focuses) {
+    if (t < f.t0 || t > f.t1) continue;
+    const r = Math.min(.8, (f.t1 - f.t0) / 2), w = ease(clamp((t - f.t0) / r)) * ease(clamp((f.t1 - t) / r));
+    c.x = lerp(c.x, f.wx, w * .85); c.y = lerp(c.y, f.wy, w * .85); c.z *= lerp(1, f.z, w);
+  }
+  return c;
 }
 function toScreen(c, wx, wy) { return [(wx - c.x) * c.z + 960, (wy - c.y) * c.z + 540]; }
 
@@ -153,7 +165,10 @@ function drawItem(g, it, t) {
     g.font = it.font; g.fillStyle = it.col; g.textBaseline = 'alphabetic';
     if (it.rot) { const cx = it.x0 + it.w / 2, cy = it.y - it.size * .35; g.translate(cx, cy); g.rotate(it.rot); g.translate(-cx, -cy); }
     if (p < 1) { g.beginPath(); g.rect(it.x0 - 20, it.y - it.size * 1.4, it.w * p + 20 + it.size * .1, it.size * 2); g.clip(); }
-    g.fillText(it.str, it.x0, it.y);
+    let str = it.str, x0 = it.x0;
+    if (it.count) { const k = it.count; str = k.fmt(lerp(k.from, k.to, ease(clamp((t - it.t1) / (k.d || 1.6)))));
+      const w = g.measureText(str).width; x0 = it.al === 'c' ? it.xc - w / 2 : it.al === 'r' ? it.xc - w : it.x0; }
+    g.fillText(str, x0, it.y);
   } else {
     g.strokeStyle = it.col; g.lineWidth = it.w; g.lineCap = 'round'; g.lineJoin = 'round';
     if (it.dash) g.setLineDash(it.dash);
@@ -273,7 +288,9 @@ function makePaper() {
 }
 let off = null;
 export function init(canvas) {
-  solve(); makePaper(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
+  solve();
+  for (const f of focuses) { const m = moves.find(m => m.t0 > f.t0); if (m && f.t1 > m.t0 - .1) f.t1 = m.t0 - .1; const b = boards.find(b => b.eraseAt != null && b.eraseAt > f.t0); if (b && f.t1 > b.eraseAt) f.t1 = b.eraseAt; }
+  makePaper(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
 }
 function drawBoard(g, bd, t, c) {
   g.save(); g.translate(960, 540); g.scale(c.z, c.z); g.translate(-c.x + bd.pos[0], -c.y + bd.pos[1]);

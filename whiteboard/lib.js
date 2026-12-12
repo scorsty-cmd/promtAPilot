@@ -62,6 +62,14 @@ export function guy(x, y, s = 1, o = {}) {
   const T2 = ps => ps.map(p => p.map(([a, b]) => [x + a * s * flip, y + b * s]));
   return { ink: T2(ink), shirt: T2([torsoShape])[0], tie: T2(tie)[0], hand: [x + arms[1][2][0] * s * flip, y + arms[1][2][1] * s], handL: [x + arms[0][2][0] * s * flip, y + arms[0][2][1] * s], headC: [x + hx * s * flip, y - 252 * s] };
 }
+// walk cycle: frame 0 = standing pose (what gets drawn), frames 1-4 = stride; feed to S({frames}) and animate with walkAnim
+export function walkFrames(x, y, s, o = {}) {
+  const st = [[6, 0, 6, 0, 12, 8, 12, 8], [-24, 18, 22, -4, 26, 30, -20, -10], [-6, 6, 4, 0, 10, 12, 4, 6], [22, -4, -24, 18, -20, -10, 26, 30], [4, 0, -6, 6, 4, 6, 10, 12]];
+  return st.map(([a, b, c, d, e, f, g2, h], i) => guy(x, y, s, { ...o, legs: i ? [a, b, c, d] : (o.legs || [6, 0, 6, 0]), arms: i ? [e, f, g2, h] : (o.arms || [12, 8, 12, 8]) }).ink);
+}
+// t0 = absolute start time, so the outline, shirt and tie (separate items) move as one
+export const walkAnim = (dist, secs, t0) => (_, t) => { const u = t - t0; if (u < 0) return null; const k = clamp01(u / secs); return { dx: dist * k, dy: k < 1 ? -Math.abs(Math.sin(u * 7.5)) * 6 : 0, frame: k < 1 ? 1 + Math.floor(u * 7.5) % 4 : 0 }; };
+const clamp01 = v => Math.min(1, Math.max(0, v));
 export function runFrames(x, y, s) { // just the legs, two running poses
   const L = (a, b, c, d) => [limb(-16, -100, a, b, 52, 50, -1), limb(16, -100, c, d, 52, 50, 1)].map(l => l.map(([u, v]) => [x + u * s, y + v * s]));
   return [L(-38, 40, 30, -12), L(30, -12, -38, 40)];
