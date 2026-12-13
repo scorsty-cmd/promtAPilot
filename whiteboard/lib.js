@@ -38,11 +38,14 @@ export function guy(x, y, s = 1, o = {}) {
   const mood = o.mood || 'happy', ar = o.arms || [12, 8, 12, 8], lg = o.legs || [6, 0, 6, 0];
   const hx = o.look || 0;
   const head = circ(hx, -252, 44);
-  const hair = [[[-30 + hx, -286], [-18 + hx, -306], [-6 + hx, -290], [6 + hx, -310], [18 + hx, -291], [32 + hx, -302], [36 + hx, -280]]];
+  let hair = [[[-30 + hx, -286], [-18 + hx, -306], [-6 + hx, -290], [6 + hx, -310], [18 + hx, -291], [32 + hx, -302], [36 + hx, -280]]];
+  if (o.hair === 'side') hair = [[[-44 + hx, -262], [-40 + hx, -290], [-14 + hx, -304], [20 + hx, -302], [42 + hx, -284], [46 + hx, -258]], [[-16 + hx, -303], [6 + hx, -284], [40 + hx, -280]]];
+  if (o.hair === 'bob') hair = [[[-50 + hx, -212], ...arc(hx, -256, 56, 58, Math.PI * .95, Math.PI * 2.05, 20), [50 + hx, -212]], [[-38 + hx, -280], [-6 + hx, -294], [26 + hx, -286]]];
   const ey = -258, ex = hx + (o.eyeDx || 0);
   let face = [];
   if (mood === 'shock') face = [circ(ex - 15, ey, 7), circ(ex + 15, ey, 7), ell(ex, -228, 9, 12)];
   else face = [dot(ex - 15, ey), dot(ex + 15, ey)];
+  if (o.glasses) face.push(circ(ex - 16, ey, 13, 0), circ(ex + 16, ey, 13, 0), [[ex - 3, ey - 2], [ex + 3, ey - 2]]);
   if (mood === 'happy') face.push(arc(ex, -240, 20, 14, .25, Math.PI - .25));
   if (mood === 'grin') face.push(arc(ex, -240, 22, 18, .1, Math.PI - .1), [[ex - 21, -237], [ex + 21, -237]]);
   if (mood === 'sad') face.push(arc(ex, -220, 17, 11, Math.PI + .3, TAU - .3), [[ex - 26, -276], [ex - 8, -272]], [[ex + 8, -272], [ex + 26, -276]]);
@@ -57,7 +60,7 @@ export function guy(x, y, s = 1, o = {}) {
   if (o.sit) legs = [[[-16, -100], [-24, -40], [-70, -38], [-74, 10]], [[16, -100], [12, -40], [-34, -40], [-36, 10]]].map(l => l.map(([a, b]) => [a, b - 10]));
   else legs = [limb(-16, -100, lg[0], lg[1], 52, 50, -1), limb(16, -100, lg[2], lg[3], 52, 50, 1)];
   const feet = o.sit ? [] : legs.map(l => { const f = l[2]; const sd = f[0] < 0 ? -1 : 1; return [f, [f[0] + 16 * sd, f[1] + 1]]; });
-  const ink = [head, ...hair, ...face, torso, ...tie, ...arms, ...legs, ...feet];
+  const ink = [head, ...hair, ...face, torso, ...(o.tie === false ? [] : tie), ...arms, ...(o.noLegs ? [] : [...legs, ...feet])];
   const flip = o.flip ? -1 : 1;
   const T2 = ps => ps.map(p => p.map(([a, b]) => [x + a * s * flip, y + b * s]));
   return { ink: T2(ink), shirt: T2([torsoShape])[0], tie: T2(tie)[0], hand: [x + arms[1][2][0] * s * flip, y + arms[1][2][1] * s], handL: [x + arms[0][2][0] * s * flip, y + arms[0][2][1] * s], headC: [x + hx * s * flip, y - 252 * s] };

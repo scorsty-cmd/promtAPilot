@@ -97,6 +97,23 @@ export function T(at, str, x, y, size, o = {}) {
   const dur = o.dur ?? clamp(str.length * .038 * Math.sqrt(size / 60), .22, 1.6);
   return place({ kind: 't', str, x0, y, xc: x, al, size, w, font, dur, col: o.col || INK, layer: 2, anim: o.anim, name: str, gap: o.gap, rot: o.rot || 0, count: o.count }, at);
 }
+// v6 (Dec 2026, buybacks): path-follow + pop-in + fade helpers for item anims
+// along(pts, t0, dur): the item (drawn at pts[0]) travels the polyline; o.rot tilts it to the path; o.hold keeps it at the end (else alpha fades out over o.fade s)
+export function along(pts, t0, dur, o = {}) {
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i])); const L = cum[cum.length - 1];
+  return (_, t) => { if (t < t0) return null; const u = (t - t0) / dur, k = (o.ease || ease)(clamp(u)), d = L * k;
+    let i = 0; while (i < cum.length - 2 && cum[i + 1] < d) i++; const f = (d - cum[i]) / (cum[i + 1] - cum[i] || 1);
+    const x = lerp(pts[i][0], pts[i + 1][0], f), y = lerp(pts[i][1], pts[i + 1][1], f);
+    const r = { dx: x - pts[0][0], dy: y - pts[0][1], ox: pts[0][0], oy: pts[0][1] };
+    if (o.rot) r.rot = Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]) * o.rot;
+    if (o.fade != null && u > 1) r.alpha = clamp(1 - (u - 1) * dur / o.fade);
+    return r; };
+}
+const backOut = p => { const c = 2.2; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+// pop(x, y): the item springs in from 55% size with an overshoot as it is drawn
+export const pop = (x, y, d = .42) => u => { const p = clamp((u + .12) / d); return p >= 1 ? null : { sc: .55 + .45 * backOut(p), ox: x, oy: y }; };
+// fadeAt(t0, to, d, dy): after absolute t0 the item fades to `to` (and drifts dy)
+export const fadeAt = (t0, to = 0, d = .6, dy = 0) => (_, t) => t < t0 ? null : (k => ({ alpha: lerp(1, to, k), dy: dy * k }))(ease(clamp((t - t0) / d)));
 // camera push-in on a board-local point of the current board
 export const focuses = [];
 export function focus(at, x, y, z = 1.22, dur = 3) { focuses.push({ t0: at, t1: at + dur, wx: cur.pos[0] + x, wy: cur.pos[1] + y, z }); }
