@@ -1,3 +1,4 @@
+// Whiteboard engine v7 (v7 = ETF video: ride(), counters tied to a drawn curve, camera follow)
 // Whiteboard engine v5 — every frame is a pure function of t.
 export const W = 1920, H = 1080;
 export const INK = '#1D2129', RED = '#D8392C', GRN = '#1E9650', BLU = '#2B67B0', GLD = '#E09A12', GRY = '#8A9099';
@@ -114,15 +115,24 @@ const backOut = p => { const c = 2.2; return 1 + (c + 1) * Math.pow(p - 1, 3) + 
 export const pop = (x, y, d = .42) => u => { const p = clamp((u + .12) / d); return p >= 1 ? null : { sc: .55 + .45 * backOut(p), ox: x, oy: y }; };
 // fadeAt(t0, to, d, dy): after absolute t0 the item fades to `to` (and drifts dy)
 export const fadeAt = (t0, to = 0, d = .6, dy = 0) => (_, t) => t < t0 ? null : (k => ({ alpha: lerp(1, to, k), dy: dy * k }))(ease(clamp((t - t0) / d)));
+// v7: polyAt(pts)(p) -> point at fraction p of the polyline's length (same parametrisation as a stroke being drawn)
+export function polyAt(pts) { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i])); const L = cum[cum.length - 1];
+  return p => { const d = L * clamp(p); let i = 0; while (i < cum.length - 2 && cum[i + 1] < d) i++; const f = (d - cum[i]) / (cum[i + 1] - cum[i] || 1); return [lerp(pts[i][0], pts[i + 1][0], f), lerp(pts[i][1], pts[i + 1][1], f)]; }; }
+// v7: ride(ref, pts): the item (drawn at pts[0]) rides the tip of `ref` (a stroke item along pts) while it is being drawn
+export const ride = (ref, pts, o = {}) => { const P = polyAt(pts); return (_, t) => { if (ref.t0 == null) return null; const [x, y] = P(clamp((t - ref.t0) / ref.dur)); return { dx: x - pts[0][0] + (o.dx || 0), dy: y - pts[0][1] + (o.dy || 0) }; }; };
 // camera push-in on a board-local point of the current board
 export const focuses = [];
 export function focus(at, x, y, z = 1.22, dur = 3) { focuses.push({ t0: at, t1: at + dur, wx: cur.pos[0] + x, wy: cur.pos[1] + y, z }); }
+// v7: camera follows the tip of a stroke item while it is drawn (+ hold s afterwards)
+export function follow(ref, pts, z = 1.25, hold = 1.5) { focuses.push({ ref, P: polyAt(pts), bx: cur.pos[0], by: cur.pos[1], z, hold }); }
 function schedule(from) {
   for (let i = from; i < items.length; i++) { const it = items[i], pv = items[i - 1];
     it.t0 = Math.max(it.at, it.minT, pv ? pv.t1 + it.g : 0); it.t1 = it.t0 + it.dur; }
 }
 export function solve() {
   const floor = it => it.kind === 'f' ? .08 : .14;
+  // v7: items are drawn in time order, not in the order they were written in scenes.js (stable sort, key = earliest possible start)
+  items.sort((a, b) => Math.max(a.at, a.minT) - Math.max(b.at, b.minT));
   schedule(0);
   for (let pass = 0; pass < 400; pass++) {
     let i = items.findIndex(it => it.t0 - it.at > .3);
@@ -156,7 +166,9 @@ function camAt(t) {
   for (const f of focuses) {
     if (t < f.t0 || t > f.t1) continue;
     const r = Math.min(.8, (f.t1 - f.t0) / 2), w = ease(clamp((t - f.t0) / r)) * ease(clamp((f.t1 - t) / r));
-    c.x = lerp(c.x, f.wx, w * .85); c.y = lerp(c.y, f.wy, w * .85); c.z *= lerp(1, f.z, w);
+    let wx = f.wx, wy = f.wy;
+    if (f.P) { const q = f.P(clamp((t - f.ref.t0) / f.ref.dur)); wx = f.bx + q[0]; wy = f.by + q[1]; }
+    c.x = lerp(c.x, wx, w * .85); c.y = lerp(c.y, wy, w * .85); c.z *= lerp(1, f.z, w);
   }
   return c;
 }
@@ -183,7 +195,7 @@ function drawItem(g, it, t) {
     if (it.rot) { const cx = it.x0 + it.w / 2, cy = it.y - it.size * .35; g.translate(cx, cy); g.rotate(it.rot); g.translate(-cx, -cy); }
     if (p < 1) { g.beginPath(); g.rect(it.x0 - 20, it.y - it.size * 1.4, it.w * p + 20 + it.size * .1, it.size * 2); g.clip(); }
     let str = it.str, x0 = it.x0;
-    if (it.count) { const k = it.count; str = k.fmt(lerp(k.from, k.to, ease(clamp((t - it.t1) / (k.d || 1.6)))));
+    if (it.count) { const k = it.count; const kp = k.ref ? clamp((t - k.ref.t0) / k.ref.dur) : (k.ease || ease)(clamp((t - (k.t0 ?? it.t1)) / (k.d || 1.6))); str = k.fmt(k.val ? k.val(kp) : lerp(k.from, k.to, kp));
       const w = g.measureText(str).width; x0 = it.al === 'c' ? it.xc - w / 2 : it.al === 'r' ? it.xc - w : it.x0; }
     g.fillText(str, x0, it.y);
   } else {
@@ -306,6 +318,7 @@ function makePaper() {
 let off = null;
 export function init(canvas) {
   solve();
+  for (const f of focuses) if (f.ref) { f.t0 = f.ref.t0 - .7; f.t1 = f.ref.t1 + f.hold; }
   for (const f of focuses) { const m = moves.find(m => m.t0 > f.t0); if (m && f.t1 > m.t0 - .1) f.t1 = m.t0 - .1; const b = boards.find(b => b.eraseAt != null && b.eraseAt > f.t0); if (b && f.t1 > b.eraseAt) f.t1 = b.eraseAt; }
   makePaper(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
 }
