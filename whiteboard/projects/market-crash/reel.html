@@ -1,0 +1,62 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:"Shantell Sans";src:url(../../fonts/shantell.ttf);font-weight:300 800}
+html,body{margin:0;background:#000}canvas{display:block}</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+// 9:16 Reel cut: ?s=<film start>&e=<film end>&k=<top label>&t=<title>&c=<title colour>&x1=<end card line>
+import * as E from '../../engine.js';
+import { build } from './scenes.js';
+const Q=new URLSearchParams(location.search), X1=Q.get('x1')||'', X2=Q.get('x2')||'FULL VIDEO', S0=+Q.get('s'), S1=+Q.get('e'), KICK=Q.get('k'), TITLE=Q.get('t'), TC=Q.get('c')||'#D8392C';
+const words=await (await fetch('words.json')).json(), caps=await (await fetch('caps.json')).json();
+const c=document.getElementById('c'), g=c.getContext('2d');
+for (const w of [500,600,700,800]) await document.fonts.load(`${w} 40px "Shantell Sans"`);
+const m=document.createElement('canvas').getContext('2d'); E.setMeasure(m);
+build(words); E.init();
+const off=document.createElement('canvas'); off.width=1920; off.height=1080; const og=off.getContext('2d');
+const CUT=S1-S0, END=CUT+3.0, BY=470, BH=900, F='"Shantell Sans"';
+function cropX(t){ const xs=[]; for(let k=0;k<40&&xs.length<10;k++){ const x=E.handX(t-k*.1); if(x!=null) xs.push(x); } const a=xs.length? xs.reduce((p,q)=>p+q)/xs.length : 960; return Math.min(1272,Math.max(648,a)); }
+// smooth the crop so the frame glides instead of jumping
+const CX=[]; for(let i=0;i<=Math.ceil(CUT*10);i++) CX.push(cropX(S0+i/10));
+const SM=CX.map((_,i)=>{ let s=0,n=0; for(let k=-8;k<=8;k++){ const j=i+k; if(j>=0&&j<CX.length){ const w=9-Math.abs(k); s+=CX[j]*w; n+=w; } } return s/n; });
+const cx=t=>{ const f=Math.min(SM.length-1,Math.max(0,t*10)), i=Math.floor(f), r=f-i; return SM[i]+(SM[Math.min(i+1,SM.length-1)]-SM[i])*r; };
+function title(){
+  g.textAlign='center'; g.fillStyle='#8A9099'; g.font=`700 50px ${F}`; g.fillText(KICK,540,230);
+  g.fillStyle=TC; let sz=88; g.font=`800 ${sz}px ${F}`; while(g.measureText(TITLE).width>980){ sz-=4; g.font=`800 ${sz}px ${F}`; } g.fillText(TITLE,540,335);
+  g.strokeStyle=TC; g.lineWidth=6; g.lineCap='round'; g.beginPath(); for(let i=0;i<=30;i++){ const x=200+680*i/30, y=372+Math.sin(i*.9)*5*(i/30); i?g.lineTo(x,y):g.moveTo(x,y);} g.stroke();
+}
+function captions(ft){
+  let k=-1; for(let i=0;i<caps.length;i++){ if(caps[i][0][0]<=ft+.05) k=i; }
+  if(k<0) return; const ch=caps[k], nx=caps[k+1]; const endT=nx&&nx[0][0]-ch[ch.length-1][1]<1? nx[0][0] : ch[ch.length-1][1]+.45;
+  if(ft>endT || ch[0][0]<S0-.1) return;
+  let sz=76; g.font=`800 ${sz}px ${F}`; g.textAlign='left';
+  const ws0=()=>ch.map(w=>g.measureText(w[2]+' ').width); let ws=ws0(), tot=ws.reduce((a,b)=>a+b);
+  while(tot>1000){ sz-=4; g.font=`800 ${sz}px ${F}`; ws=ws0(); tot=ws.reduce((a,b)=>a+b); }
+  tot-=g.measureText(' ').width; let x=540-tot/2; const y=1520;
+  const pop=Math.min(1,(ft-ch[0][0]+.05)/.12);
+  ch.forEach((w,i)=>{ const on=ft>=w[0]-.03; const cur=on&&(i===ch.length-1||ft<ch[i+1][0]-.03);
+    g.save(); const s=cur?1.08:1; g.translate(x+ws[i]/2,y-25); g.scale(s*(.9+.1*pop),s*(.9+.1*pop)); g.translate(-(x+ws[i]/2),-(y-25));
+    g.globalAlpha=on?1:.32; g.lineWidth=14; g.lineJoin='round'; g.strokeStyle='#FBFBF8'; g.strokeText(w[2],x,y);
+    g.fillStyle=cur?'#D8392C':'#1D2129'; g.fillText(w[2],x,y); g.restore(); x+=ws[i]; });
+}
+window.seek=t=>{
+  const lt=Math.min(t,CUT-.04), ft=S0+lt;
+  g.setTransform(1,0,0,1,0,0); g.fillStyle='#F7F7F3'; g.fillRect(0,0,1080,1920);
+  E.render(og,ft); const x=cx(lt);
+  g.drawImage(off,x-648,0,1296,1080,0,BY,1080,BH);
+  for(const [y0,dir] of [[BY,1],[BY+BH,-1]]){ const gr=g.createLinearGradient(0,y0,0,y0+dir*70); gr.addColorStop(0,'rgba(247,247,243,1)'); gr.addColorStop(1,'rgba(247,247,243,0)'); g.fillStyle=gr; g.fillRect(0,Math.min(y0,y0+dir*70),1080,70); }
+  title();
+  // v8: thin progress bar so viewers see how much is left (retention)
+  g.fillStyle='rgba(29,33,41,.12)'; g.fillRect(140,1800,800,10); g.fillStyle=TC; g.fillRect(140,1800,800*Math.min(1,t/CUT),10);
+  if(t<CUT) captions(ft);
+  else { const p=Math.min(1,(t-CUT)/.4);
+    g.fillStyle=`rgba(247,247,243,${.92*p})`; g.fillRect(0,BY,1080,BH+200);
+    g.globalAlpha=p; g.textAlign='center';
+    g.fillStyle='#1D2129'; g.font=`700 58px ${F}`; g.fillText(X1,540,BY+300);
+    g.fillStyle='#D8392C'; g.font=`800 96px ${F}`; g.fillText(X2,540,BY+425);
+    g.fillStyle='#1D2129'; g.font=`800 70px ${F}`; g.fillText('on our YouTube',540,BY+515);
+    const a=Math.sin((t-CUT)*6)*10; g.strokeStyle='#1E9650'; g.lineWidth=9; g.lineCap='round';
+    g.beginPath(); g.moveTo(540,BY+575+a); g.lineTo(540,BY+690+a); g.moveTo(498,BY+648+a); g.lineTo(540,BY+690+a); g.lineTo(582,BY+648+a); g.stroke();
+    g.globalAlpha=1; }
+};
+window.END=END; window.ready=true;
+</script></body></html>

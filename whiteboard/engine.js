@@ -1,3 +1,4 @@
+// Whiteboard engine v8 (v8 = market-crash video: shake(), alarm() red flash, dolly pans (opt.dip), count.colf colour-by-value)
 // Whiteboard engine v7 (v7 = ETF video: ride(), counters tied to a drawn curve, camera follow)
 // Whiteboard engine v5 — every frame is a pure function of t.
 export const W = 1920, H = 1080;
@@ -45,20 +46,20 @@ function pointAt(P, d) { // point at distance d along prepared path
 function idxAt(P, d) { let lo = 0, hi = P.cum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P.cum[m] < d) lo = m; else hi = m; } return lo; }
 
 // ---------------- scene model ----------------
-export const boards = [], items = [], moves = [], sfx = [];
+export const boards = [], items = [], moves = [], sfx = [], frees = [];
 let cur = null, lastEnd = 0;
 export function board(pos, trans, t, opt = {}) {
   const b = { id: boards.length, pos, trans, t, items: [], hideAt: Infinity, ...opt };
   if (cur) {
     if (trans === 'erase') { cur.eraseAt = t; cur.eraseDur = opt.eraseDur || 1.0; cur.hideAt = t + cur.eraseDur; b.start = t + cur.eraseDur; sfx.push({ k: 'erase', t, d: cur.eraseDur }); }
-    else { moves.push({ t0: t, t1: t + (opt.panDur || .95), from: cur.pos, to: pos }); b.start = t + .55; sfx.push({ k: 'whoosh', t }); for (const ob of boards) if (ob.hideAt === Infinity && ob !== cur) ob.hideAt = t + 1; }
+    else { moves.push({ t0: t, t1: t + (opt.panDur || .95), from: cur.pos, to: pos, dip: opt.dip ?? .1 }); b.start = t + .55; sfx.push({ k: 'whoosh', t }); for (const ob of boards) if (ob.hideAt === Infinity && ob !== cur) ob.hideAt = t + 1; }
   } else b.start = t;
   boards.push(b); cur = b; lastEnd = Math.max(lastEnd, b.start); return b;
 }
 function place(it, at) {
   it.board = cur; it.at = at;
   it.minT = cur.start; it.at0 = at; it.g = it.gap ?? .03; it.dur0 = it.dur;
-  items.push(it); cur.items.push(it); return it;
+  (it.free ? frees : items).push(it); cur.items.push(it); return it;
 }
 // strokes: paths = array of point arrays (board-local)
 export function S(at, paths, o = {}) {
@@ -72,7 +73,7 @@ export function S(at, paths, o = {}) {
   });
   const speed = (o.speed || 1500) * 1.7;
   const dur = o.dur ?? clamp(a / speed, .25, 3.2);
-  return place({ kind: 's', P, frames, segs, total: a, dur, col: o.col || INK, w: o.w || 6, layer: o.layer ?? 1, anim: o.anim, name: o.name, gap: o.gap, dash: o.dash, alpha: o.alpha }, at);
+  return place({ kind: 's', P, frames, segs, total: a, dur, col: o.col || INK, w: o.w || 6, layer: o.layer ?? 1, anim: o.anim, name: o.name, gap: o.gap, dash: o.dash, alpha: o.alpha, free: o.free }, at);
 }
 // marker colouring of a closed shape
 export function F(at, shape, col, o = {}) {
@@ -83,7 +84,7 @@ export function F(at, shape, col, o = {}) {
   const clip = new Path2D(); clip.moveTo(...shape[0]); for (const p of shape) clip.lineTo(...p); clip.closePath();
   const P = [prepPath(zig, 0)]; const total = P[0].len;
   const dur = o.dur ?? clamp(total / 7000, .2, .9);
-  return place({ kind: 'f', P, segs: [{ air: false, k: 0, a0: 0, a1: total }], total, dur, col, w: g * 1.35, clip, layer: 0, anim: o.anim, gap: o.gap ?? .02 }, at);
+  return place({ kind: 'f', P, segs: [{ air: false, k: 0, a0: 0, a1: total }], total, dur, col, w: g * 1.35, clip, layer: 0, anim: o.anim, gap: o.gap ?? .02, free: o.free }, at);
 }
 let mctx = null;
 export function setMeasure(c) { mctx = c; }
@@ -96,7 +97,7 @@ export function T(at, str, x, y, size, o = {}) {
   if (o.maxW && w > o.maxW) { size = Math.floor(size * o.maxW / w); font = `${wt} ${size}px ${FONT}`; mctx.font = font; w = mctx.measureText(str).width; }
   const al = o.al || 'c'; const x0 = al === 'c' ? x - w / 2 : al === 'r' ? x - w : x;
   const dur = o.dur ?? clamp(str.length * .038 * Math.sqrt(size / 60), .22, 1.6);
-  return place({ kind: 't', str, x0, y, xc: x, al, size, w, font, dur, col: o.col || INK, layer: 2, anim: o.anim, name: str, gap: o.gap, rot: o.rot || 0, count: o.count }, at);
+  return place({ kind: 't', str, x0, y, xc: x, al, size, w, font, dur, col: o.col || INK, layer: 2, anim: o.anim, name: str, gap: o.gap, rot: o.rot || 0, count: o.count, free: o.free }, at);
 }
 // v6 (Dec 2026, buybacks): path-follow + pop-in + fade helpers for item anims
 // along(pts, t0, dur): the item (drawn at pts[0]) travels the polyline; o.rot tilts it to the path; o.hold keeps it at the end (else alpha fades out over o.fade s)
@@ -125,6 +126,17 @@ export const focuses = [];
 export function focus(at, x, y, z = 1.22, dur = 3) { focuses.push({ t0: at, t1: at + dur, wx: cur.pos[0] + x, wy: cur.pos[1] + y, z }); }
 // v7: camera follows the tip of a stroke item while it is drawn (+ hold s afterwards)
 export function follow(ref, pts, z = 1.25, hold = 1.5) { focuses.push({ ref, P: polyAt(pts), bx: cur.pos[0], by: cur.pos[1], z, hold }); }
+// v8: camera shake (decaying jitter) for crash moments
+export const shakes = [];
+export function shake(t0, dur = .7, amp = 16) { shakes.push({ t0, dur, amp }); sfx.push({ k: 'thud', t: t0, a: amp }); }
+function shakeCam(c, t) { for (const k of shakes) { const u = (t - k.t0) / k.dur; if (u < 0 || u > 1) continue; const a = k.amp * Math.pow(1 - u, 2) / c.z;
+  c.x += a * (Math.sin(t * 61) * .6 + Math.sin(t * 37 + 1) * .4); c.y += a * (Math.sin(t * 53 + 2) * .6 + Math.sin(t * 29) * .4); } return c; }
+// v8: red alarm flash around the frame edges (pulses `n` times over dur)
+export const alarms = [];
+export function alarm(t0, dur = 1.8, n = 2, rgb = '216,57,44') { alarms.push({ t0, dur, n, rgb }); sfx.push({ k: 'alarm', t: t0, d: dur, n }); }
+function drawAlarms(g, t) { for (const a of alarms) { const u = (t - a.t0) / a.dur; if (u < 0 || u > 1) continue;
+  const k = Math.pow(Math.sin(Math.PI * u * a.n), 2) * (1 - u * .35); const gr = g.createRadialGradient(W / 2, H / 2, H * .38, W / 2, H / 2, H * .98);
+  gr.addColorStop(0, `rgba(${a.rgb},0)`); gr.addColorStop(1, `rgba(${a.rgb},${(.42 * k).toFixed(3)})`); g.fillStyle = gr; g.fillRect(0, 0, W, H); } }
 function schedule(from) {
   for (let i = from; i < items.length; i++) { const it = items[i], pv = items[i - 1];
     it.t0 = Math.max(it.at, it.minT, pv ? pv.t1 + it.g : 0); it.t1 = it.t0 + it.dur; }
@@ -154,7 +166,7 @@ function camAt(t) {
   let pos = boards[0].pos, z = 1, restStart = 0;
   for (const m of moves) {
     if (t < m.t0) break;
-    if (t < m.t1) { const p = ease((t - m.t0) / (m.t1 - m.t0)); const dip = 1 - .1 * Math.sin(Math.PI * p);
+    if (t < m.t1) { const p = ease((t - m.t0) / (m.t1 - m.t0)); const dip = 1 - m.dip * Math.sin(Math.PI * p);
       return { x: lerp(m.from[0], m.to[0], p) + 960, y: lerp(m.from[1], m.to[1], p) + 540, z: dip }; }
     pos = m.to; restStart = m.t1;
   }
@@ -195,7 +207,7 @@ function drawItem(g, it, t) {
     if (it.rot) { const cx = it.x0 + it.w / 2, cy = it.y - it.size * .35; g.translate(cx, cy); g.rotate(it.rot); g.translate(-cx, -cy); }
     if (p < 1) { g.beginPath(); g.rect(it.x0 - 20, it.y - it.size * 1.4, it.w * p + 20 + it.size * .1, it.size * 2); g.clip(); }
     let str = it.str, x0 = it.x0;
-    if (it.count) { const k = it.count; const kp = k.ref ? clamp((t - k.ref.t0) / k.ref.dur) : (k.ease || ease)(clamp((t - (k.t0 ?? it.t1)) / (k.d || 1.6))); str = k.fmt(k.val ? k.val(kp) : lerp(k.from, k.to, kp));
+    if (it.count) { const k = it.count; const kp = k.ref ? clamp((t - k.ref.t0) / k.ref.dur) : (k.ease || ease)(clamp((t - (k.t0 ?? it.t1)) / (k.d || 1.6))); const v = k.val ? k.val(kp) : lerp(k.from, k.to, kp); str = k.fmt(v); if (k.colf) g.fillStyle = k.colf(v, kp);
       const w = g.measureText(str).width; x0 = it.al === 'c' ? it.xc - w / 2 : it.al === 'r' ? it.xc - w : it.x0; }
     g.fillText(str, x0, it.y);
   } else {
@@ -318,6 +330,8 @@ function makePaper() {
 let off = null;
 export function init(canvas) {
   solve();
+  // v8: `free` items appear exactly on their cue, outside the hand's queue (labels that pop in while a long line is still being drawn)
+  for (const it of frees) { it.t0 = Math.max(it.at, it.minT); it.t1 = it.t0 + it.dur; }
   for (const f of focuses) if (f.ref) { f.t0 = f.ref.t0 - .7; f.t1 = f.ref.t1 + f.hold; }
   for (const f of focuses) { const m = moves.find(m => m.t0 > f.t0); if (m && f.t1 > m.t0 - .1) f.t1 = m.t0 - .1; const b = boards.find(b => b.eraseAt != null && b.eraseAt > f.t0); if (b && f.t1 > b.eraseAt) f.t1 = b.eraseAt; }
   makePaper(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
@@ -328,7 +342,7 @@ function drawBoard(g, bd, t, c) {
   g.restore();
 }
 export function render(g, t) {
-  const c = camAt(t);
+  const c = shakeCam(camAt(t), t);
   g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(paper, 0, 0);
   // faint board grid to sell camera motion
   for (const bd of boards) {
@@ -343,6 +357,7 @@ export function render(g, t) {
       o.restore(); g.drawImage(off, 0, 0);
     } else drawBoard(g, bd, t, c);
   }
+  drawAlarms(g, t);
   const h = handAt(t, c);
   if (h) { const wig = Math.sin(t * 2.1) * .015; if (h.type === 'eraser') drawEraser(g, h.pt[0], h.pt[1], h.lift); else drawHand(g, h.pt[0], h.pt[1], h.lift, h.col || INK, wig); }
 }
