@@ -1,7 +1,7 @@
 {
- "at": "2026-12-23T22:29:56.634528+03:00",
+ "at": "2026-12-23T23:52:34.937890+03:00",
  "ok": false,
  "dry_run": false,
- "error": "RuntimeError: Instagram API me: {'message': 'Error validating access token: Session has expired on Wednesday, 23-Dec-26 03:21:23 PST. The current time is Wednesday, 23-Dec-26 11:29:55 PST.', 'type': 'OAuthException', 'code': 190, 'error_subcode': 0, 'fbtrace_id': 'AinczCoDh_UMyAsi67qapQR'}",
+ "error": "RuntimeError: Instagram API me: {'message': 'Error validating access token: Session has expired on Wednesday, 23-Dec-26 03:21:23 PST. The current time is Wednesday, 23-Dec-26 12:52:33 PST.', 'type': 'OAuthException', 'code': 190, 'error_subcode': 0, 'fbtrace_id': 'A_nJd-sQ_Vtp6qqWeLw5Mt7'}",
  "log": []
 }
