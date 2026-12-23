@@ -1,3 +1,4 @@
+// Whiteboard engine v9 (v9 = minimalist-money video: hud() screen-space overlay, anim.blur, anim.sx (stretch/shrink a bar), every() repeating motion)
 // Whiteboard engine v8 (v8 = market-crash video: shake(), alarm() red flash, dolly pans (opt.dip), count.colf colour-by-value)
 // Whiteboard engine v7 (v7 = ETF video: ride(), counters tied to a drawn curve, camera follow)
 // Whiteboard engine v5 — every frame is a pure function of t.
@@ -137,6 +138,11 @@ export function alarm(t0, dur = 1.8, n = 2, rgb = '216,57,44') { alarms.push({ t
 function drawAlarms(g, t) { for (const a of alarms) { const u = (t - a.t0) / a.dur; if (u < 0 || u > 1) continue;
   const k = Math.pow(Math.sin(Math.PI * u * a.n), 2) * (1 - u * .35); const gr = g.createRadialGradient(W / 2, H / 2, H * .38, W / 2, H / 2, H * .98);
   gr.addColorStop(0, `rgba(${a.rgb},0)`); gr.addColorStop(1, `rgba(${a.rgb},${(.42 * k).toFixed(3)})`); g.fillStyle = gr; g.fillRect(0, 0, W, H); } }
+// v9: screen-space overlays (they ignore the camera): a running scoreboard / meter that lives across boards
+export const huds = [];
+export function hud(t0, t1, draw) { huds.push({ t0, t1, draw }); }
+// v9: repeating motion, e.g. drips or coins falling again and again: phase u in [0,1) every `per` seconds from t0
+export const every = (t0, per, fn) => (u, t) => t < t0 ? fn(-1, t) : fn(((t - t0) % per) / per, t);
 function schedule(from) {
   for (let i = from; i < items.length; i++) { const it = items[i], pv = items[i - 1];
     it.t0 = Math.max(it.at, it.minT, pv ? pv.t1 + it.g : 0); it.t1 = it.t0 + it.dur; }
@@ -200,7 +206,7 @@ function drawItem(g, it, t) {
   const p = clamp((t - it.t0) / it.dur);
   const an = animOf(it, t);
   g.save();
-  if (an) { const ox = an.ox ?? 0, oy = an.oy ?? 0; g.translate(ox + (an.dx || 0), oy + (an.dy || 0)); if (an.rot) g.rotate(an.rot); if (an.sc) g.scale(an.sc, an.sc); g.translate(-ox, -oy); if (an.alpha != null) g.globalAlpha = an.alpha; }
+  if (an) { const ox = an.ox ?? 0, oy = an.oy ?? 0; g.translate(ox + (an.dx || 0), oy + (an.dy || 0)); if (an.rot) g.rotate(an.rot); if (an.sc) g.scale(an.sc, an.sc); if (an.sx != null) g.scale(an.sx, 1); g.translate(-ox, -oy); if (an.alpha != null) g.globalAlpha = an.alpha; if (an.blur) g.filter = `blur(${an.blur.toFixed(1)}px)`; }
   if (it.alpha != null) g.globalAlpha *= it.alpha;
   if (it.kind === 't') {
     g.font = it.font; g.fillStyle = it.col; g.textBaseline = 'alphabetic';
@@ -358,6 +364,7 @@ export function render(g, t) {
     } else drawBoard(g, bd, t, c);
   }
   drawAlarms(g, t);
+  for (const h of huds) if (t >= h.t0 && t < h.t1) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); h.draw(g, t); g.restore(); }
   const h = handAt(t, c);
   if (h) { const wig = Math.sin(t * 2.1) * .015; if (h.type === 'eraser') drawEraser(g, h.pt[0], h.pt[1], h.lift); else drawHand(g, h.pt[0], h.pt[1], h.lift, h.col || INK, wig); }
 }
