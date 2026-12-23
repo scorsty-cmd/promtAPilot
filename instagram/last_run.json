@@ -1,11 +1,7 @@
 {
- "at": "2026-12-23T00:00:54.710439+03:00",
- "ok": true,
+ "at": "2026-12-23T22:29:56.634528+03:00",
+ "ok": false,
  "dry_run": false,
- "error": "",
- "log": [
-  "Bağlı Instagram hesabı: @hayvanlaralemleri (MEDIA_CREATOR)",
-  "IG_MEDIA_PAT: fine-grained, 93 karakter; scorsty-cmd/uoa-media erişimi HTTP 200, yazma=True",
-  "Şu an paylaşım zamanı gelmiş yeni içerik yok."
- ]
+ "error": "RuntimeError: Instagram API me: {'message': 'Error validating access token: Session has expired on Wednesday, 23-Dec-26 03:21:23 PST. The current time is Wednesday, 23-Dec-26 11:29:55 PST.', 'type': 'OAuthException', 'code': 190, 'error_subcode': 0, 'fbtrace_id': 'AinczCoDh_UMyAsi67qapQR'}",
+ "log": []
 }
