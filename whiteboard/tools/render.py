@@ -1,7 +1,7 @@
 import asyncio, base64, functools, http.server, os, subprocess, sys, json
 import threading
 from playwright.async_api import async_playwright
-ROOT="/home/claude/studio"; ARGS=["--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"]
+ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); ARGS=["--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"]
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a): pass
 def serve():
@@ -33,4 +33,4 @@ async def main():
             if ff.wait()==0: os.replace(tmp,out); print("done",out)
         if errs: print("PAGE ERRORS:",*errs[:10],sep="\n  ")
         await b.close()
-asyncio.run(main())
+if __name__=="__main__": asyncio.run(main())

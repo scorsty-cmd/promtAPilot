@@ -1,7 +1,7 @@
 # print page errors/console of a page (quick check before rendering)
-import asyncio, sys, functools, http.server, threading
+import asyncio, os, sys, functools, http.server, threading
 from playwright.async_api import async_playwright
-ROOT="/home/claude/studio"
+ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a): pass
 async def main():

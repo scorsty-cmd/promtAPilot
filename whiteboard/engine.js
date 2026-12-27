@@ -1,3 +1,4 @@
+// Whiteboard engine v10 (v10 = average-american video: O() painted objects/actors with occlusion + live poses, gradient marker fills, attention camera)
 // Whiteboard engine v9 (v9 = minimalist-money video: hud() screen-space overlay, anim.blur, anim.sx (stretch/shrink a bar), every() repeating motion)
 // Whiteboard engine v8 (v8 = market-crash video: shake(), alarm() red flash, dolly pans (opt.dip), count.colf colour-by-value)
 // Whiteboard engine v7 (v7 = ETF video: ride(), counters tied to a drawn curve, camera follow)
@@ -83,10 +84,45 @@ export function F(at, shape, col, o = {}) {
   const g = o.g || 30, zig = []; let dir = 1;
   for (let y = y0 + g / 2; y < y1 + g / 2; y += g * .8) { const sl = g * .7; zig.push(dir > 0 ? [x0, y + sl] : [x1, y + sl]); zig.push(dir > 0 ? [x1, y - sl] : [x0, y - sl]); dir = -dir; }
   const clip = new Path2D(); clip.moveTo(...shape[0]); for (const p of shape) clip.lineTo(...p); clip.closePath();
-  const P = [prepPath(zig, 0)]; const total = P[0].len;
+  const P = [prepPath(zig, 0)]; const total = P[0].len; const bb = [x0, y0, x1, y1];
   const dur = o.dur ?? clamp(total / 7000, .2, .9);
-  return place({ kind: 'f', P, segs: [{ air: false, k: 0, a0: 0, a1: total }], total, dur, col, w: g * 1.35, clip, layer: 0, anim: o.anim, gap: o.gap ?? .02, free: o.free }, at);
+  return place({ kind: 'f', bb, P, segs: [{ air: false, k: 0, a0: 0, a1: total }], total, dur, col, w: g * 1.35, clip, layer: 0, anim: o.anim, gap: o.gap ?? .02, free: o.free }, at);
 }
+// v10: painted object / living actor. parts: array or (t)=>array of {p:[pts], f:fill, c:stroke|null, w, o:open, a:alpha, d:dash}. Painted in order, so later parts hide earlier ones.
+// While it is being drawn the hand follows the outlines and the colour floods in; afterwards parts(t) is evaluated every frame (blinking, walking, driving...).
+const hex = h => { h = h.replace('#', ''); if (h.length === 3) h = [...h].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+const mixc = (h, k) => { const c = hex(h), t = k > 0 ? 255 : 0, a = Math.abs(k); return `rgb(${c.map(v => Math.round(v + (t - v) * a)).join(',')})`; };
+const gcache = new Map(); const shade = h => { let v = gcache.get(h); if (!v) gcache.set(h, v = h[0] === '#' ? [mixc(h, .2), h, mixc(h, Math.min(...hex(h)) > 195 ? -.035 : -.1)] : [h, h, h]); return v; };
+function wob(pts, k) { let s = 0; const a = 1.1; return pts.map((p, i) => { if (i) s += dist(pts[i - 1], p); return [p[0] + Math.sin(s * .021 + k) * a, p[1] + Math.sin(s * .027 + k * 1.7) * a]; }); }
+export function O(at, parts, o = {}) {
+  const fn = typeof parts === 'function' ? parts : () => parts;
+  const p0 = fn(o.t0 ?? at).filter(q => q.p && q.p.length > 1);
+  let st = p0.filter(q => q.c !== null); if (!st.length) st = p0.length ? [p0[0]] : [{ p: [[900, 540], [1020, 540]] }]; /* fill-only objects still give the pen a path */ const P = st.map(q => prepPath(q.p, 0)); const segs = []; let a = 0;
+  P.forEach((pp, k) => { if (k) { const air = Math.min(120, dist(P[k - 1].pts[P[k - 1].pts.length - 1], pp.pts[0]) * .15); segs.push({ air: true, k, a0: a, a1: a + air }); a += air; } segs.push({ air: false, k, a0: a, a1: a + pp.len }); a += pp.len; });
+  st.forEach((q, k) => { q.seg = segs.find(s => !s.air && s.k === k); });
+  return place({ kind: 'o', fn, p0, P, segs, total: a, dur: o.dur ?? clamp(a / 5200, .35, 1.5), col: INK, w: 5, layer: o.layer ?? 1, anim: o.anim, name: o.name || 'obj', gap: o.gap, free: o.free, live: typeof parts === 'function', alpha: o.alpha }, at);
+}
+function paintPart(g, q, k, colA, upto) {
+  const pts = q.seg ? wob(q.p, k) : wob(q.p, k); g.beginPath(); g.moveTo(...pts[0]); for (let i = 1; i < pts.length; i++) g.lineTo(...pts[i]);
+  if (q.h) for (const hp of q.h) { g.moveTo(...hp[0]); for (let i = 1; i < hp.length; i++) g.lineTo(...hp[i]); g.closePath(); }
+  if (q.f && upto == null) { if (!q.o) g.closePath(); const ga = g.globalAlpha;
+    if (colA < 1 && q.a == null) { g.fillStyle = '#FBFBF8'; g.fill(q.h ? 'evenodd' : 'nonzero'); }
+    let y0 = 1e9, y1 = -1e9, x0 = 1e9, x1 = -1e9; for (const [x, y] of pts) { if (y < y0) y0 = y; if (y > y1) y1 = y; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+    const s = shade(q.f), gr = g.createLinearGradient(x0, y0, x0 + (x1 - x0) * .35, y1); gr.addColorStop(0, s[0]); gr.addColorStop(.45, s[1]); gr.addColorStop(1, s[2]);
+    g.globalAlpha = ga * colA * (q.a ?? 1); g.fillStyle = gr; g.fill(q.h ? 'evenodd' : 'nonzero'); g.globalAlpha = ga; }
+  if (q.c !== null) { g.strokeStyle = q.c || INK; g.lineWidth = q.w || 5; if (q.d) g.setLineDash(q.d);
+    if (upto != null) { let s = 0; g.beginPath(); g.moveTo(...pts[0]); for (let i = 1; i < pts.length; i++) { s += dist(pts[i - 1], pts[i]); g.lineTo(...pts[i]); if (s > upto) break; } }
+    g.stroke(); if (q.d) g.setLineDash([]); }
+}
+function drawObj(g, it, t, p) {
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const colA = clamp((t - (it.t0 + it.dur * .35)) / (it.dur * .5 + .25));
+  if (p >= 1) { (it.live ? it.fn(t) : it.p0).forEach((q, k) => { if (q.p && q.p.length > 1) paintPart(g, q, k, colA); }); return; }
+  const a = p * it.total; let reached = true;
+  it.p0.forEach((q, k) => { if (q.c === null) { if (reached) paintPart(g, q, k, colA); return; }
+    if (a >= q.seg.a1) paintPart(g, q, k, colA); else { reached = false; if (a > q.seg.a0) paintPart(g, q, k, colA, a - q.seg.a0); } });
+}
+let tmp = null;
 let mctx = null;
 export function setMeasure(c) { mctx = c; }
 // handwritten text
@@ -181,6 +217,10 @@ function camAt(t) {
   const p = smooth(clamp((t - restStart) / Math.max(1, re - restStart)));
   z = 1 + .028 * p * (1 - smooth(clamp((t - (re - .35)) / .35)));
   const c = { x: pos[0] + 960, y: pos[1] + 540, z };
+  // v10: attention — the frame leans gently toward whatever is being drawn
+  { const env = smooth(clamp((t - restStart) / 1.2)) * (1 - smooth(clamp((t - (re - .5)) / .5))); if (env > 0 && ATT) { let sw = 1.2, sx = 0, sy = 0;
+    for (const it of ATT) { if (it.t0 - .5 > t) break; if (t - it.t1 > 5 || it.board.pos[0] !== pos[0] || it.board.hideAt < t) continue; const w = smooth(clamp((t - it.t0 + .5) / 1.1)) * smooth(clamp(1 - (t - it.t1 - .6) / 4)) * Math.min(1, it.dur * 1.5); sw += w; sx += w * (it.cx - 960); sy += w * (it.cy - 540); }
+    c.x += sx / sw * .085 * env; c.y += sy / sw * .06 * env; c.z *= 1 + .022 * env; } }
   for (const f of focuses) {
     if (t < f.t0 || t > f.t1) continue;
     const r = Math.min(.8, (f.t1 - f.t0) / 2), w = ease(clamp((t - f.t0) / r)) * ease(clamp((f.t1 - t) / r));
@@ -190,6 +230,8 @@ function camAt(t) {
   }
   return c;
 }
+let ATT = null;
+function buildAtt() { for (const it of items) { if (it.kind === 't') { it.cx = it.x0 + it.w / 2; it.cy = it.y - it.size * .3; } else { let n = 0, x = 0, y = 0; for (const p of it.P) for (let i = 0; i < p.pts.length; i += 6) { n++; x += p.pts[i][0]; y += p.pts[i][1]; } it.cx = clamp(x / (n || 1), 200, 1720); it.cy = clamp(y / (n || 1), 150, 930); } } ATT = items.slice().sort((a, b) => a.t0 - b.t0); }
 function toScreen(c, wx, wy) { return [(wx - c.x) * c.z + 960, (wy - c.y) * c.z + 540]; }
 
 // ---------------- item rendering ----------------
@@ -208,7 +250,10 @@ function drawItem(g, it, t) {
   g.save();
   if (an) { const ox = an.ox ?? 0, oy = an.oy ?? 0; g.translate(ox + (an.dx || 0), oy + (an.dy || 0)); if (an.rot) g.rotate(an.rot); if (an.sc) g.scale(an.sc, an.sc); if (an.sx != null) g.scale(an.sx, 1); g.translate(-ox, -oy); if (an.alpha != null) g.globalAlpha = an.alpha; if (an.blur) g.filter = `blur(${an.blur.toFixed(1)}px)`; }
   if (it.alpha != null) g.globalAlpha *= it.alpha;
-  if (it.kind === 't') {
+  if (it.kind === 'o') { if (g.globalAlpha < .995 && g.globalAlpha > 0) { // fade the finished drawing as one picture (no see-through overlaps)
+      tmp = tmp || Object.assign(document.createElement('canvas'), { width: W, height: H }); const q = tmp.getContext('2d'), al = g.globalAlpha; q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, W, H); q.setTransform(g.getTransform()); drawObj(q, it, t, p); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = al; g.drawImage(tmp, 0, 0);
+    } else if (g.globalAlpha > 0) drawObj(g, it, t, p); }
+  else if (it.kind === 't') {
     g.font = it.font; g.fillStyle = it.col; g.textBaseline = 'alphabetic';
     if (it.rot) { const cx = it.x0 + it.w / 2, cy = it.y - it.size * .35; g.translate(cx, cy); g.rotate(it.rot); g.translate(-cx, -cy); }
     if (p < 1) { g.beginPath(); g.rect(it.x0 - 20, it.y - it.size * 1.4, it.w * p + 20 + it.size * .1, it.size * 2); g.clip(); }
@@ -219,7 +264,7 @@ function drawItem(g, it, t) {
   } else {
     g.strokeStyle = it.col; g.lineWidth = it.w; g.lineCap = 'round'; g.lineJoin = 'round';
     if (it.dash) g.setLineDash(it.dash);
-    if (it.kind === 'f') g.clip(it.clip);
+    if (it.kind === 'f') { g.clip(it.clip); const s = shade(it.col), b = it.bb, gr = g.createLinearGradient(b[0], b[1], b[0] + (b[2] - b[0]) * .35, b[3]); gr.addColorStop(0, s[0]); gr.addColorStop(.5, s[1]); gr.addColorStop(1, s[2]); g.strokeStyle = gr; }
     const P = (p >= 1 && it.frames && an && an.frame != null) ? it.frames[an.frame % it.frames.length] : it.P;
     const a = p * it.total;
     for (const s of it.segs) {
@@ -243,7 +288,7 @@ function drawHand(g, x, y, lift, col, wig) {
   const L = 1 + lift; // rotated frame: marker along +x, palm on +y side (screen down-right)
   g.shadowColor = 'rgba(25,28,35,.20)'; g.shadowBlur = 34; g.shadowOffsetX = 16 + lift * 40; g.shadowOffsetY = 26 + lift * 50;
   // sleeve
-  g.fillStyle = '#2E3A4F'; g.beginPath(); g.moveTo(236, 250); g.lineTo(452, 222); g.lineTo(600, 1700); g.lineTo(250, 1700); g.closePath(); g.fill();
+  g.fillStyle = '#2E3A4F'; g.beginPath(); g.moveTo(236, 250); g.lineTo(452, 222); g.lineTo(760, 3000); g.lineTo(250, 3000); g.closePath(); g.fill();
   g.fillStyle = '#3A4963'; g.beginPath(); g.moveTo(226, 236); g.quadraticCurveTo(340, 206, 462, 206); g.lineTo(474, 272); g.quadraticCurveTo(350, 266, 238, 296); g.closePath(); g.fill();
   // back of hand / palm
   g.fillStyle = skinGrad(g, 150, -60, 440, 260); blob(g, [[150, -36], [300, -64], [430, -40], [470, 120], [420, 270], [260, 240], [168, 130], [150, 40]]); g.fill();
@@ -340,7 +385,7 @@ export function init(canvas) {
   for (const it of frees) { it.t0 = Math.max(it.at, it.minT); it.t1 = it.t0 + it.dur; }
   for (const f of focuses) if (f.ref) { f.t0 = f.ref.t0 - .7; f.t1 = f.ref.t1 + f.hold; }
   for (const f of focuses) { const m = moves.find(m => m.t0 > f.t0); if (m && f.t1 > m.t0 - .1) f.t1 = m.t0 - .1; const b = boards.find(b => b.eraseAt != null && b.eraseAt > f.t0); if (b && f.t1 > b.eraseAt) f.t1 = b.eraseAt; }
-  makePaper(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
+  makePaper(); buildAtt(); buildHand(); off = document.createElement('canvas'); off.width = W; off.height = H;
 }
 function drawBoard(g, bd, t, c) {
   g.save(); g.translate(960, 540); g.scale(c.z, c.z); g.translate(-c.x + bd.pos[0], -c.y + bd.pos[1]);

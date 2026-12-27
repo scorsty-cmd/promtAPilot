@@ -23,3 +23,6 @@ Every frame is a pure function of `t` (Canvas2D, rendered headless with Playwrig
 
 ## Engine v9 (Dec 2026, minimalist-money video)
 `hud()` screen-space overlays (CASH KEPT meter), `anim.blur`, `anim.sx`, `every()` repeating motion. See projects/minimalist-money/improvements.md.
+
+## Engine v10 (Dec 2026, average-american video)
+`O()` painted objects / living actors + `art.js` (main character `person()`, houses, SUV, phone, iceberg…), attention camera, gradient fills. Run `tools/scan.py PAGE .1` before rendering. See projects/average-american/improvements.md.
